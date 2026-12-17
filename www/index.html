@@ -1,45 +1,1479 @@
-name: Build Android APK
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Consumer Location Navigator</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Smooth scrolling and subtle custom scrollbar for better mobile/desktop polish */
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Custom focus ring for high-contrast accessibility outdoors */
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col">
 
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+  <!-- Toast Notification Container (replaces alert/confirm popups) -->
+  <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-inner shrink-0">
+          <!-- Map Pin SVG Icon -->
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10z" />
+            <circle cx="12" cy="11" r="2.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold leading-tight tracking-tight">RouteNav Field</h1>
+          <p class="text-[11px] text-slate-300 leading-tight">Consumer Location Navigator</p>
+        </div>
+      </div>
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      <!-- Progress Pill & Quick Action Buttons -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div id="progress-badge" class="bg-slate-800 border border-slate-700 text-xs font-semibold px-3 py-1.5 rounded-full text-slate-200">
+          0 / 0 Visited
+        </div>
+        <button id="btn-open-add" type="button"
+          class="bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+          </svg>
+          <span>Add</span>
+        </button>
+        <button id="btn-open-import" type="button"
+          class="bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-700 text-white text-xs sm:text-sm font-medium px-3 py-2 rounded-xl transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span class="hidden sm:inline">Import CSV</span>
+          <span class="sm:hidden">Import</span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
+  <!-- Main Content -->
+  <main class="max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 flex-1 space-y-5">
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
+    <!-- Reference Location & Sorting Control Bar -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <!-- Reference Point Inputs -->
+        <div class="flex-1 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="3" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+              </svg>
+              Start / Reference Location
+            </h2>
+            <span id="ref-status" class="text-[11px] font-medium text-slate-500">Not set</span>
+          </div>
 
-      - name: Install dependencies
-        run: npm install
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-4">
+              <label for="ref-lat" class="sr-only">Start Latitude</label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">LAT</span>
+                <input id="ref-lat" type="number" step="any" placeholder="e.g. 21.7510"
+                  class="w-full pl-11 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition font-mono" />
+              </div>
+            </div>
+            <div class="sm:col-span-4">
+              <label for="ref-lng" class="sr-only">Start Longitude</label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">LNG</span>
+                <input id="ref-lng" type="number" step="any" placeholder="e.g. 88.2345"
+                  class="w-full pl-11 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition font-mono" />
+              </div>
+            </div>
+            <div class="sm:col-span-4 flex gap-2">
+              <button id="btn-use-gps" type="button"
+                class="flex-1 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-sm font-semibold px-3 py-2.5 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5">
+                <svg id="gps-icon" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 5a5 5 0 100 10 5 5 0 000-10z" />
+                  <circle cx="12" cy="12" r="2" fill="currentColor" />
+                </svg>
+                <span>Use GPS</span>
+              </button>
+              <button id="btn-apply-ref" type="button" title="Apply Manual Coordinates & Re-sort"
+                class="bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition">
+                Sort
+              </button>
+            </div>
+          </div>
+        </div>
 
-      - name: Add Android platform & sync web app
-        run: |
-          npx cap add android
-          npx cap sync android
+        <!-- Sort Mode Selector -->
+        <div class="lg:w-72 space-y-2">
+          <label for="sort-mode" class="block text-xs font-bold uppercase tracking-wider text-slate-500">
+            Sorting Strategy
+          </label>
+          <select id="sort-mode"
+            class="w-full py-2.5 px-3 text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition cursor-pointer">
+            <option value="nearest">Nearest First (from reference)</option>
+            <option value="route">Nearest Neighbor (greedy route)</option>
+          </select>
+        </div>
+      </div>
+    </section>
 
-      - name: Build Debug APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+    <!-- Main Dashboard Grid: Active Card & List -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Consumer-Navigator-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+      <!-- ACTIVE LOCATION CARD (Prominent & Thumb-Friendly) -->
+      <section class="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+        <div id="active-card" class="bg-white rounded-3xl shadow-md border border-slate-200 overflow-hidden">
+          <!-- Card Top Strip -->
+          <div class="bg-gradient-to-r from-blue-700 to-indigo-700 text-white px-5 py-3.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="active-index-badge" class="bg-white/20 backdrop-blur-sm text-white text-xs sm:text-sm font-bold px-3 py-1 rounded-full">
+                0 / 0
+              </span>
+              <span id="active-visited-pill" class="hidden bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wide">
+                Visited
+              </span>
+              <span id="active-sample-pill" class="hidden bg-amber-400 text-amber-950 text-[11px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide">
+                Sample
+              </span>
+            </div>
+            <div id="active-distance-badge" class="text-right">
+              <span class="text-sm sm:text-base font-extrabold tracking-tight">--</span>
+            </div>
+          </div>
+
+          <!-- Active Consumer Body -->
+          <div id="active-card-body" class="p-5 space-y-4">
+            <!-- Populated dynamically by JS -->
+            <div class="text-center py-8 text-slate-400">
+              <p class="font-medium">No consumer selected.</p>
+              <p class="text-sm mt-1">Add a location or import a CSV to begin.</p>
+            </div>
+          </div>
+
+          <!-- Thumb-Friendly Navigation Controls -->
+          <div class="px-5 pb-5 space-y-3">
+            <!-- Large PREV / NEXT Arrow Buttons -->
+            <div class="grid grid-cols-2 gap-3">
+              <button id="btn-prev" type="button"
+                class="flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-40 disabled:cursor-not-allowed text-slate-900 font-bold text-base py-4 px-3 rounded-2xl border border-slate-300 shadow-sm transition select-none">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.75" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+                </svg>
+                <span>Prev</span>
+              </button>
+              <button id="btn-next" type="button"
+                class="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-base py-4 px-3 rounded-2xl shadow-md transition select-none">
+                <span>Next</span>
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.75" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- Google Maps Launch & Auto-Open Toggle -->
+            <div class="flex flex-col gap-2.5 pt-1">
+              <a id="btn-navigate-maps" href="#" target="_blank" rel="noopener noreferrer"
+                class="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-sm sm:text-base py-3.5 px-4 rounded-2xl shadow-sm transition">
+                <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                </svg>
+                <span>Navigate (Google Maps)</span>
+              </a>
+
+              <!-- Mark Visited & Auto-open toggle row -->
+              <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input id="active-visited-checkbox" type="checkbox"
+                    class="w-5 h-5 rounded-md border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer" />
+                  <span class="text-sm font-semibold text-slate-800">Mark Visited</span>
+                </label>
+
+                <label class="flex items-center gap-2 cursor-pointer select-none" title="Automatically open Google Maps in a new tab when pressing Prev or Next">
+                  <span class="text-xs font-medium text-slate-600">Auto-open Maps</span>
+                  <div class="relative inline-flex items-center">
+                    <input id="toggle-auto-maps" type="checkbox" class="sr-only peer" />
+                    <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <p class="text-[11px] text-center text-slate-400">
+              Tip: Use <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-slate-600 font-mono">←</kbd> and <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-slate-600 font-mono">→</kbd> arrow keys on desktop.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- INTERACTIVE CONSUMER LIST VIEW -->
+      <section class="lg:col-span-7 space-y-3">
+        <!-- Search, Filter & Utility Bar -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 space-y-3">
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <!-- Search Input -->
+            <div class="relative flex-1">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z" />
+              </svg>
+              <input id="search-input" type="search" placeholder="Search by name or address..."
+                class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition" />
+            </div>
+
+            <!-- Filter Pills -->
+            <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0" role="tablist">
+              <button type="button" data-filter="all"
+                class="filter-btn flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-lg transition bg-white text-slate-900 shadow-sm">
+                All
+              </button>
+              <button type="button" data-filter="pending"
+                class="filter-btn flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-lg transition text-slate-600 hover:text-slate-900">
+                Pending
+              </button>
+              <button type="button" data-filter="visited"
+                class="filter-btn flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-lg transition text-slate-600 hover:text-slate-900">
+                Visited
+              </button>
+            </div>
+          </div>
+
+          <!-- List Footer Actions: Count, Export CSV, Clear All -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <span id="list-count-label" class="font-medium text-slate-500">Showing 0 consumers</span>
+            <div class="flex items-center gap-2">
+              <button id="btn-export-csv" type="button"
+                class="text-blue-700 hover:text-blue-800 hover:bg-blue-50 font-semibold px-2.5 py-1.5 rounded-lg transition flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                Export CSV
+              </button>
+              <button id="btn-clear-all" type="button"
+                class="text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold px-2.5 py-1.5 rounded-lg transition flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Clear All
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sorted Consumer Rows Container -->
+        <div id="consumer-list" class="space-y-2.5">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="max-w-6xl w-full mx-auto px-4 py-5 text-center text-xs text-slate-400">
+    All consumer records and settings are stored locally in your browser via <code class="font-mono text-slate-500">localStorage</code>. No data leaves your device.
+  </footer>
+
+  <!-- MODAL: Add / Edit Consumer -->
+  <div id="modal-consumer" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in">
+      <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="modal-consumer-title" class="text-base font-bold text-slate-900">Add Consumer</h3>
+        <button id="btn-close-consumer-modal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <form id="form-consumer" class="p-5 space-y-4">
+        <input type="hidden" id="field-id" />
+        <div>
+          <label for="field-name" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+            Consumer Name <span class="text-rose-500">*</span>
+          </label>
+          <input id="field-name" type="text" required placeholder="e.g. Rajesh Mondal"
+            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition" />
+        </div>
+        <div>
+          <label for="field-address" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+            Address <span class="text-rose-500">*</span>
+          </label>
+          <textarea id="field-address" rows="2" required placeholder="e.g. Near Main Market, Ward 4"
+            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition resize-none"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="field-lat" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+              Latitude <span class="text-rose-500">*</span>
+            </label>
+            <input id="field-lat" type="number" step="any" required placeholder="-90 to 90"
+              class="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition" />
+          </div>
+          <div>
+            <label for="field-lng" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+              Longitude <span class="text-rose-500">*</span>
+            </label>
+            <input id="field-lng" type="number" step="any" required placeholder="-180 to 180"
+              class="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition" />
+          </div>
+        </div>
+        <p id="form-error" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="btn-cancel-consumer" type="button"
+            class="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm transition">
+            Save Consumer
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Bulk Import CSV / Paste -->
+  <div id="modal-import" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Bulk Import (CSV / Paste)</h3>
+        <button id="btn-close-import-modal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="text-xs text-slate-600 bg-blue-50 border border-blue-200 rounded-xl p-3 space-y-1">
+          <p class="font-bold text-blue-900">Format: One consumer per line</p>
+          <p class="font-mono text-[11px] text-blue-800">Consumer Name, Address, Latitude, Longitude</p>
+          <p class="text-[11px] text-blue-700">Header rows (if present) are automatically skipped. Addresses containing commas can be wrapped in quotes.</p>
+        </div>
+
+        <!-- File Upload Option -->
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+            Upload .CSV File
+          </label>
+          <input id="csv-file-input" type="file" accept=".csv,.txt"
+            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-700 cursor-pointer" />
+        </div>
+
+        <!-- Paste Textarea -->
+        <div>
+          <label for="csv-textarea" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+            Or Paste Lines Directly
+          </label>
+          <textarea id="csv-textarea" rows="6" placeholder="Anita Das, Station Road, 21.7562, 88.2391&#10;Suman Paul, Bus Stand More, 21.7610, 88.2450"
+            class="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-blue-500 transition"></textarea>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+          <input id="import-replace-checkbox" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+          Replace existing list (unchecked = append to current list)
+        </label>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="btn-cancel-import" type="button"
+            class="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+            Cancel
+          </button>
+          <button id="btn-run-import" type="button"
+            class="px-5 py-2.5 text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm transition">
+            Import Records
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Custom Confirm Dialog (never uses native confirm/alert) -->
+  <div id="modal-confirm" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-200 p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+        </div>
+        <div>
+          <h3 id="confirm-title" class="text-base font-bold text-slate-900">Confirm Action</h3>
+          <p id="confirm-message" class="text-sm text-slate-600 mt-1">Are you sure you want to proceed?</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="btn-confirm-cancel" type="button"
+          class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">
+          Cancel
+        </button>
+        <button id="btn-confirm-ok" type="button"
+          class="px-4 py-2 text-sm font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow-sm transition">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Script -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. CONSTANTS & DEFAULT SAMPLE DATA
+      // ============================================================
+      const STORAGE_KEY_CONSUMERS = 'routenav_consumers_v1';
+      const STORAGE_KEY_SETTINGS = 'routenav_settings_v1';
+
+      // Pre-populated only if localStorage has never been initialized
+      const DEFAULT_SAMPLES = [
+        {
+          id: 'sample-1',
+          name: 'Rajesh Mondal',
+          address: 'Main Bazaar Road, Near SBI ATM (Sample)',
+          lat: 21.7518,
+          lng: 88.2349,
+          visited: false,
+          isSample: true,
+        },
+        {
+          id: 'sample-2',
+          name: 'Anita Das',
+          address: 'Station Road, Ward 3 (Sample)',
+          lat: 21.7585,
+          lng: 88.2412,
+          visited: false,
+          isSample: true,
+        },
+        {
+          id: 'sample-3',
+          name: 'Suman Paul',
+          address: 'Ferry Ghat Crossing (Sample)',
+          lat: 21.7634,
+          lng: 88.2298,
+          visited: false,
+          isSample: true,
+        },
+        {
+          id: 'sample-4',
+          name: 'Priya Saha',
+          address: 'Hospital More, NH-117 (Sample)',
+          lat: 21.7471,
+          lng: 88.2395,
+          visited: false,
+          isSample: true,
+        },
+      ];
+
+      // ============================================================
+      // 2. APPLICATION STATE
+      // ============================================================
+      let consumers = []; // Raw stored list
+      let sortedConsumers = []; // Filtered & sorted view used by card + list
+      let activeConsumerId = null; // Track active item by ID so sorting stays intuitive
+      let settings = {
+        refLat: 21.7525,
+        refLng: 88.2355,
+        refLabel: 'Default reference point',
+        sortMode: 'nearest', // 'nearest' | 'route'
+        autoOpenMaps: false,
+        filter: 'all', // 'all' | 'pending' | 'visited'
+        searchQuery: '',
+      };
+
+      // Confirm modal callback reference
+      let pendingConfirmCallback = null;
+
+      // ============================================================
+      // 3. DOM REFERENCES
+      // ============================================================
+      const el = {
+        toastContainer: document.getElementById('toast-container'),
+        progressBadge: document.getElementById('progress-badge'),
+        refLat: document.getElementById('ref-lat'),
+        refLng: document.getElementById('ref-lng'),
+        refStatus: document.getElementById('ref-status'),
+        btnUseGps: document.getElementById('btn-use-gps'),
+        btnApplyRef: document.getElementById('btn-apply-ref'),
+        sortMode: document.getElementById('sort-mode'),
+
+        activeIndexBadge: document.getElementById('active-index-badge'),
+        activeVisitedPill: document.getElementById('active-visited-pill'),
+        activeSamplePill: document.getElementById('active-sample-pill'),
+        activeDistanceBadge: document.getElementById('active-distance-badge'),
+        activeCardBody: document.getElementById('active-card-body'),
+        btnPrev: document.getElementById('btn-prev'),
+        btnNext: document.getElementById('btn-next'),
+        btnNavigateMaps: document.getElementById('btn-navigate-maps'),
+        activeVisitedCheckbox: document.getElementById('active-visited-checkbox'),
+        toggleAutoMaps: document.getElementById('toggle-auto-maps'),
+
+        searchInput: document.getElementById('search-input'),
+        filterButtons: document.querySelectorAll('.filter-btn'),
+        listCountLabel: document.getElementById('list-count-label'),
+        consumerList: document.getElementById('consumer-list'),
+        btnExportCsv: document.getElementById('btn-export-csv'),
+        btnClearAll: document.getElementById('btn-clear-all'),
+
+        // Add/Edit Modal
+        btnOpenAdd: document.getElementById('btn-open-add'),
+        modalConsumer: document.getElementById('modal-consumer'),
+        modalConsumerTitle: document.getElementById('modal-consumer-title'),
+        btnCloseConsumerModal: document.getElementById('btn-close-consumer-modal'),
+        btnCancelConsumer: document.getElementById('btn-cancel-consumer'),
+        formConsumer: document.getElementById('form-consumer'),
+        fieldId: document.getElementById('field-id'),
+        fieldName: document.getElementById('field-name'),
+        fieldAddress: document.getElementById('field-address'),
+        fieldLat: document.getElementById('field-lat'),
+        fieldLng: document.getElementById('field-lng'),
+        formError: document.getElementById('form-error'),
+
+        // Import Modal
+        btnOpenImport: document.getElementById('btn-open-import'),
+        modalImport: document.getElementById('modal-import'),
+        btnCloseImportModal: document.getElementById('btn-close-import-modal'),
+        btnCancelImport: document.getElementById('btn-cancel-import'),
+        csvFileInput: document.getElementById('csv-file-input'),
+        csvTextarea: document.getElementById('csv-textarea'),
+        importReplaceCheckbox: document.getElementById('import-replace-checkbox'),
+        btnRunImport: document.getElementById('btn-run-import'),
+
+        // Confirm Modal
+        modalConfirm: document.getElementById('modal-confirm'),
+        confirmTitle: document.getElementById('confirm-title'),
+        confirmMessage: document.getElementById('confirm-message'),
+        btnConfirmCancel: document.getElementById('btn-confirm-cancel'),
+        btnConfirmOk: document.getElementById('btn-confirm-ok'),
+      };
+
+      // ============================================================
+      // 4. STORAGE HELPERS
+      // ============================================================
+      function loadState() {
+        try {
+          const savedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
+          if (savedSettings) {
+            settings = { ...settings, ...JSON.parse(savedSettings) };
+          }
+          const savedConsumers = localStorage.getItem(STORAGE_KEY_CONSUMERS);
+          if (savedConsumers !== null) {
+            consumers = JSON.parse(savedConsumers);
+          } else {
+            // Only seed sample records when storage is completely empty/uninitialized
+            consumers = DEFAULT_SAMPLES.map((item) => ({ ...item }));
+            saveConsumers();
+          }
+        } catch (err) {
+          console.error('Error loading state from localStorage:', err);
+          showToast('Could not read local storage.', 'error');
+        }
+      }
+
+      function saveConsumers() {
+        try {
+          localStorage.setItem(STORAGE_KEY_CONSUMERS, JSON.stringify(consumers));
+        } catch (err) {
+          console.error('Error saving consumers:', err);
+          showToast('Storage quota exceeded or unavailable.', 'error');
+        }
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+        } catch (err) {
+          console.error('Error saving settings:', err);
+        }
+      }
+
+      // ============================================================
+      // 5. MATH: HAVERSINE DISTANCE & SORTING
+      // ============================================================
+      function toRadians(deg) {
+        return (deg * Math.PI) / 180;
+      }
+
+      /**
+       * Calculates great-circle distance in kilometers between two coordinates.
+       */
+      function haversineKm(lat1, lng1, lat2, lng2) {
+        const R = 6371; // Earth radius in km
+        const dLat = toRadians(lat2 - lat1);
+        const dLng = toRadians(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRadians(lat1)) *
+            Math.cos(toRadians(lat2)) *
+            Math.sin(dLng / 2) *
+            Math.sin(dLng / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+      }
+
+      function formatDistance(km) {
+        if (km === null || km === undefined || Number.isNaN(km)) return '--';
+        if (km < 1) {
+          return `${Math.round(km * 1000)} m`;
+        }
+        return `${km.toFixed(2)} km`;
+      }
+
+      function computeSortedAndFiltered() {
+        const hasRef =
+          typeof settings.refLat === 'number' &&
+          !Number.isNaN(settings.refLat) &&
+          typeof settings.refLng === 'number' &&
+          !Number.isNaN(settings.refLng);
+
+        // Attach distance from reference point
+        let working = consumers.map((c) => {
+          const distFromRef = hasRef
+            ? haversineKm(settings.refLat, settings.refLng, c.lat, c.lng)
+            : null;
+          return { ...c, distanceKm: distFromRef, legKm: null };
+        });
+
+        // Apply sorting strategy if reference point is available
+        if (hasRef) {
+          if (settings.sortMode === 'route' && working.length > 1) {
+            // Greedy Nearest Neighbor Route Order starting from reference point
+            const unvisited = [...working];
+            const route = [];
+            let curLat = settings.refLat;
+            let curLng = settings.refLng;
+
+            while (unvisited.length > 0) {
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < unvisited.length; i++) {
+                const d = haversineKm(curLat, curLng, unvisited[i].lat, unvisited[i].lng);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestIdx = i;
+                }
+              }
+              const nextStop = unvisited.splice(bestIdx, 1)[0];
+              nextStop.legKm = bestDist;
+              route.push(nextStop);
+              curLat = nextStop.lat;
+              curLng = nextStop.lng;
+            }
+            working = route;
+          } else {
+            // Nearest First directly from the reference point
+            working.sort((a, b) => a.distanceKm - b.distanceKm);
+          }
+        }
+
+        // Apply search & visited filter
+        const q = settings.searchQuery.trim().toLowerCase();
+        sortedConsumers = working.filter((c) => {
+          if (settings.filter === 'pending' && c.visited) return false;
+          if (settings.filter === 'visited' && !c.visited) return false;
+          if (q) {
+            const matchName = c.name.toLowerCase().includes(q);
+            const matchAddr = c.address.toLowerCase().includes(q);
+            if (!matchName && !matchAddr) return false;
+          }
+          return true;
+        });
+
+        // Keep activeConsumerId valid within current filtered list
+        if (sortedConsumers.length === 0) {
+          activeConsumerId = null;
+        } else if (!sortedConsumers.some((c) => c.id === activeConsumerId)) {
+          activeConsumerId = sortedConsumers[0].id;
+        }
+      }
+
+      // ============================================================
+      // 6. UI UTILITIES (TOAST, CONFIRM, ESCAPE)
+      // ============================================================
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function showToast(message, type = 'info') {
+        const colors = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-700 text-white border-emerald-600',
+          error: 'bg-rose-700 text-white border-rose-600',
+          warning: 'bg-amber-500 text-amber-950 border-amber-400',
+        };
+        const toast = document.createElement('div');
+        toast.className = `${colors[type] || colors.info} border px-4 py-3 rounded-2xl shadow-lg text-sm font-semibold pointer-events-auto transition-all duration-300 flex items-center gap-2`;
+        toast.textContent = message;
+        el.toastContainer.appendChild(toast);
+
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(-8px)';
+          setTimeout(() => toast.remove(), 300);
+        }, 3000);
+      }
+
+      function openConfirm(title, message, onConfirm) {
+        el.confirmTitle.textContent = title;
+        el.confirmMessage.textContent = message;
+        pendingConfirmCallback = onConfirm;
+        el.modalConfirm.classList.remove('hidden');
+        el.modalConfirm.classList.add('flex');
+      }
+
+      function closeConfirm() {
+        el.modalConfirm.classList.add('hidden');
+        el.modalConfirm.classList.remove('flex');
+        pendingConfirmCallback = null;
+      }
+
+      // ============================================================
+      // 7. RENDERING
+      // ============================================================
+      function renderAll() {
+        computeSortedAndFiltered();
+        renderHeaderProgress();
+        renderReferenceBar();
+        renderActiveCard();
+        renderConsumerList();
+        renderFilterButtons();
+      }
+
+      function renderHeaderProgress() {
+        const total = consumers.length;
+        const visited = consumers.filter((c) => c.visited).length;
+        el.progressBadge.textContent = `${visited} / ${total} Visited`;
+      }
+
+      function renderReferenceBar() {
+        el.refLat.value = settings.refLat !== null && !Number.isNaN(settings.refLat) ? settings.refLat : '';
+        el.refLng.value = settings.refLng !== null && !Number.isNaN(settings.refLng) ? settings.refLng : '';
+        el.refStatus.textContent = settings.refLabel || 'Manual coordinates';
+        el.sortMode.value = settings.sortMode;
+        el.toggleAutoMaps.checked = Boolean(settings.autoOpenMaps);
+      }
+
+      function renderFilterButtons() {
+        el.filterButtons.forEach((btn) => {
+          const isActive = btn.dataset.filter === settings.filter;
+          btn.className = isActive
+            ? 'filter-btn flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-lg transition bg-white text-slate-900 shadow-sm'
+            : 'filter-btn flex-1 sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-lg transition text-slate-600 hover:text-slate-900';
+        });
+      }
+
+      function renderActiveCard() {
+        const total = sortedConsumers.length;
+        const activeIdx = sortedConsumers.findIndex((c) => c.id === activeConsumerId);
+        const item = activeIdx >= 0 ? sortedConsumers[activeIdx] : null;
+
+        if (!item) {
+          el.activeIndexBadge.textContent = '0 / 0';
+          el.activeVisitedPill.classList.add('hidden');
+          el.activeSamplePill.classList.add('hidden');
+          el.activeDistanceBadge.innerHTML = '<span class="text-sm font-bold">--</span>';
+          el.activeCardBody.innerHTML = `
+            <div class="text-center py-8 text-slate-400 space-y-1">
+              <p class="font-semibold text-slate-600">No matching consumers</p>
+              <p class="text-xs">Try clearing your search filter, or tap <strong>Add</strong> to enter a location.</p>
+            </div>
+          `;
+          el.btnPrev.disabled = true;
+          el.btnNext.disabled = true;
+          el.btnNavigateMaps.href = '#';
+          el.btnNavigateMaps.classList.add('opacity-50', 'pointer-events-none');
+          el.activeVisitedCheckbox.checked = false;
+          el.activeVisitedCheckbox.disabled = true;
+          return;
+        }
+
+        el.activeIndexBadge.textContent = `${activeIdx + 1} / ${total}`;
+        el.activeVisitedPill.classList.toggle('hidden', !item.visited);
+        el.activeSamplePill.classList.toggle('hidden', !item.isSample);
+
+        const distText = formatDistance(item.distanceKm);
+        const legNote =
+          settings.sortMode === 'route' && item.legKm !== null && activeIdx > 0
+            ? `<div class="text-[10px] text-blue-100 font-medium leading-tight">+${formatDistance(item.legKm)} from prev</div>`
+            : `<div class="text-[10px] text-blue-100 font-medium leading-tight">from start</div>`;
+
+        el.activeDistanceBadge.innerHTML = `
+          <div class="text-sm sm:text-base font-extrabold leading-tight">${distText}</div>
+          ${legNote}
+        `;
+
+        const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(item.lat + ',' + item.lng)}`;
+        el.btnNavigateMaps.href = mapsUrl;
+        el.btnNavigateMaps.classList.remove('opacity-50', 'pointer-events-none');
+
+        el.activeVisitedCheckbox.disabled = false;
+        el.activeVisitedCheckbox.checked = Boolean(item.visited);
+
+        el.btnPrev.disabled = total <= 1 || activeIdx === 0;
+        el.btnNext.disabled = total <= 1 || activeIdx === total - 1;
+
+        el.activeCardBody.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight break-words ${item.visited ? 'line-through decoration-emerald-600/70 text-slate-500' : ''}">
+                  ${escapeHtml(item.name)}
+                </h2>
+                <p class="text-sm text-slate-600 mt-1 leading-snug break-words flex items-start gap-1.5">
+                  <svg class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z" />
+                    <circle cx="12" cy="11" r="2.2" />
+                  </svg>
+                  <span>${escapeHtml(item.address)}</span>
+                </p>
+              </div>
+              <button type="button" data-action="edit-active"
+                class="shrink-0 text-xs font-semibold text-slate-500 hover:text-blue-600 hover:bg-blue-50 px-2.5 py-1.5 rounded-lg border border-slate-200 transition">
+                Edit
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <div class="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200 text-slate-700 text-xs font-mono font-medium px-3 py-1.5 rounded-xl">
+                <span class="text-slate-400 font-sans font-bold uppercase text-[10px]">Lat</span>
+                <span>${item.lat.toFixed(6)}</span>
+              </div>
+              <div class="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200 text-slate-700 text-xs font-mono font-medium px-3 py-1.5 rounded-xl">
+                <span class="text-slate-400 font-sans font-bold uppercase text-[10px]">Lng</span>
+                <span>${item.lng.toFixed(6)}</span>
+              </div>
+              <button type="button" data-action="copy-coords"
+                class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:bg-blue-50 px-2.5 py-1.5 rounded-xl transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                Copy
+              </button>
+            </div>
+          </div>
+        `;
+
+        // Attach inline listeners for active card action buttons
+        const editBtn = el.activeCardBody.querySelector('[data-action="edit-active"]');
+        if (editBtn) {
+          editBtn.addEventListener('click', () => openEditModal(item.id));
+        }
+        const copyBtn = el.activeCardBody.querySelector('[data-action="copy-coords"]');
+        if (copyBtn) {
+          copyBtn.addEventListener('click', () => copyCoordinates(item.lat, item.lng));
+        }
+      }
+
+      function renderConsumerList() {
+        const count = sortedConsumers.length;
+        el.listCountLabel.textContent = `Showing ${count} consumer${count === 1 ? '' : 's'}`;
+
+        if (count === 0) {
+          el.consumerList.innerHTML = `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
+              <p class="font-semibold text-slate-700">No consumers to display</p>
+              <p class="text-xs mt-1">Add a new consumer record or import a CSV list to start navigating.</p>
+            </div>
+          `;
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        sortedConsumers.forEach((c, idx) => {
+          const isActive = c.id === activeConsumerId;
+          const row = document.createElement('div');
+          row.className = `group bg-white rounded-2xl border transition cursor-pointer p-3.5 sm:p-4 flex items-start gap-3 ${
+            isActive
+              ? 'border-blue-600 ring-2 ring-blue-600/20 shadow-md bg-blue-50/40'
+              : 'border-slate-200 hover:border-slate-300 shadow-xs'
+          }`;
+
+          const rankClass = isActive
+            ? 'bg-blue-600 text-white'
+            : c.visited
+            ? 'bg-emerald-100 text-emerald-700'
+            : 'bg-slate-100 text-slate-700';
+
+          const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.lat + ',' + c.lng)}`;
+
+          row.innerHTML = `
+            <!-- Rank Number -->
+            <div class="w-8 h-8 rounded-xl ${rankClass} font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
+              ${c.visited && !isActive ? '✓' : idx + 1}
+            </div>
+
+            <!-- Main Details -->
+            <div class="flex-1 min-w-0">
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="text-sm sm:text-base font-bold leading-snug break-words ${
+                  c.visited ? 'line-through text-slate-400' : 'text-slate-900'
+                }">
+                  ${escapeHtml(c.name)}
+                  ${c.isSample ? '<span class="ml-1 inline-block text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded uppercase align-middle no-underline">Sample</span>' : ''}
+                </h3>
+                <span class="shrink-0 text-xs sm:text-sm font-extrabold ${isActive ? 'text-blue-700' : 'text-slate-700'}">
+                  ${formatDistance(c.distanceKm)}
+                </span>
+              </div>
+
+              <p class="text-xs text-slate-600 mt-0.5 line-clamp-2">${escapeHtml(c.address)}</p>
+
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-mono text-slate-400">
+                  ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}
+                </span>
+
+                <div class="flex items-center gap-1" onclick="event.stopPropagation()">
+                  <button type="button" data-toggle-visit="${c.id}"
+                    class="px-2 py-1 text-[11px] font-semibold rounded-lg border transition ${
+                      c.visited
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }">
+                    ${c.visited ? 'Visited' : 'Mark Done'}
+                  </button>
+                  <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" title="Open in Google Maps"
+                    class="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                    </svg>
+                  </a>
+                  <button type="button" data-edit="${c.id}" title="Edit"
+                    class="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
+                    </svg>
+                  </button>
+                  <button type="button" data-delete="${c.id}" title="Delete"
+                    class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+
+          // Click row to jump active card to this consumer
+          row.addEventListener('click', () => {
+            activeConsumerId = c.id;
+            renderActiveCard();
+            renderConsumerList();
+            if (window.innerWidth < 1024) {
+              document.getElementById('active-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          });
+
+          // Row button actions
+          row.querySelector('[data-toggle-visit]').addEventListener('click', () => toggleVisited(c.id));
+          row.querySelector('[data-edit]').addEventListener('click', () => openEditModal(c.id));
+          row.querySelector('[data-delete]').addEventListener('click', () => confirmDeleteConsumer(c.id));
+
+          fragment.appendChild(row);
+        });
+
+        el.consumerList.innerHTML = '';
+        el.consumerList.appendChild(fragment);
+      }
+
+      // ============================================================
+      // 8. ACTIONS & EVENT HANDLERS
+      // ============================================================
+      function navigateBy(delta) {
+        if (sortedConsumers.length === 0) return;
+        const idx = sortedConsumers.findIndex((c) => c.id === activeConsumerId);
+        const nextIdx = idx + delta;
+        if (nextIdx < 0 || nextIdx >= sortedConsumers.length) return;
+
+        const target = sortedConsumers[nextIdx];
+        activeConsumerId = target.id;
+        renderActiveCard();
+        renderConsumerList();
+
+        if (settings.autoOpenMaps) {
+          const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target.lat + ',' + target.lng)}`;
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      }
+
+      function toggleVisited(id) {
+        const record = consumers.find((c) => c.id === id);
+        if (!record) return;
+        record.visited = !record.visited;
+        saveConsumers();
+        renderAll();
+      }
+
+      function copyCoordinates(lat, lng) {
+        const text = `${lat}, ${lng}`;
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          showToast(`Copied: ${text}`, 'success');
+        } catch (err) {
+          showToast('Copy failed. Please select manually.', 'error');
+        }
+        document.body.removeChild(textarea);
+      }
+
+      function handleUseGps() {
+        if (!navigator.geolocation) {
+          showToast('Geolocation is not supported on this device/browser.', 'error');
+          el.refStatus.textContent = 'GPS unavailable — enter manually';
+          return;
+        }
+        el.refStatus.textContent = 'Locating via GPS...';
+        el.btnUseGps.disabled = true;
+
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            settings.refLat = Number(pos.coords.latitude.toFixed(6));
+            settings.refLng = Number(pos.coords.longitude.toFixed(6));
+            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            settings.refLabel = `GPS updated at ${now}`;
+            saveSettings();
+            renderAll();
+            showToast('Sorted by distance from your GPS location!', 'success');
+            el.btnUseGps.disabled = false;
+          },
+          (err) => {
+            el.btnUseGps.disabled = false;
+            const msg =
+              err.code === err.PERMISSION_DENIED
+                ? 'GPS permission denied. Please enter coordinates manually.'
+                : 'Unable to fetch GPS location. Enter coordinates manually.';
+            el.refStatus.textContent = 'GPS failed — use manual entry';
+            showToast(msg, 'warning');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      }
+
+      function handleApplyManualRef() {
+        const lat = parseFloat(el.refLat.value);
+        const lng = parseFloat(el.refLng.value);
+        if (Number.isNaN(lat) || lat < -90 || lat > 90) {
+          showToast('Start Latitude must be between -90 and 90.', 'error');
+          return;
+        }
+        if (Number.isNaN(lng) || lng < -180 || lng > 180) {
+          showToast('Start Longitude must be between -180 and 180.', 'error');
+          return;
+        }
+        settings.refLat = lat;
+        settings.refLng = lng;
+        settings.refLabel = 'Manual coordinates';
+        saveSettings();
+        renderAll();
+        showToast('List re-sorted from reference point.', 'success');
+      }
+
+      // Add / Edit Modal
+      function openAddModal() {
+        el.modalConsumerTitle.textContent = 'Add Consumer';
+        el.fieldId.value = '';
+        el.fieldName.value = '';
+        el.fieldAddress.value = '';
+        el.fieldLat.value = '';
+        el.fieldLng.value = '';
+        el.formError.classList.add('hidden');
+        el.modalConsumer.classList.remove('hidden');
+        el.modalConsumer.classList.add('flex');
+        el.fieldName.focus();
+      }
+
+      function openEditModal(id) {
+        const item = consumers.find((c) => c.id === id);
+        if (!item) return;
+        el.modalConsumerTitle.textContent = 'Edit Consumer';
+        el.fieldId.value = item.id;
+        el.fieldName.value = item.name;
+        el.fieldAddress.value = item.address;
+        el.fieldLat.value = item.lat;
+        el.fieldLng.value = item.lng;
+        el.formError.classList.add('hidden');
+        el.modalConsumer.classList.remove('hidden');
+        el.modalConsumer.classList.add('flex');
+        el.fieldName.focus();
+      }
+
+      function closeConsumerModal() {
+        el.modalConsumer.classList.add('hidden');
+        el.modalConsumer.classList.remove('flex');
+      }
+
+      function handleSaveConsumer(e) {
+        e.preventDefault();
+        const id = el.fieldId.value;
+        const name = el.fieldName.value.trim();
+        const address = el.fieldAddress.value.trim();
+        const lat = parseFloat(el.fieldLat.value);
+        const lng = parseFloat(el.fieldLng.value);
+
+        if (!name || !address) {
+          el.formError.textContent = 'Please provide both Consumer Name and Address.';
+          el.formError.classList.remove('hidden');
+          return;
+        }
+        if (Number.isNaN(lat) || lat < -90 || lat > 90) {
+          el.formError.textContent = 'Latitude must be a number between -90 and 90.';
+          el.formError.classList.remove('hidden');
+          return;
+        }
+        if (Number.isNaN(lng) || lng < -180 || lng > 180) {
+          el.formError.textContent = 'Longitude must be a number between -180 and 180.';
+          el.formError.classList.remove('hidden');
+          return;
+        }
+
+        if (id) {
+          const existing = consumers.find((c) => c.id === id);
+          if (existing) {
+            existing.name = name;
+            existing.address = address;
+            existing.lat = lat;
+            existing.lng = lng;
+            existing.isSample = false;
+          }
+          showToast('Consumer updated.', 'success');
+        } else {
+          const newId = 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+          consumers.push({
+            id: newId,
+            name,
+            address,
+            lat,
+            lng,
+            visited: false,
+            isSample: false,
+          });
+          activeConsumerId = newId;
+          showToast('Consumer added.', 'success');
+        }
+
+        saveConsumers();
+        closeConsumerModal();
+        renderAll();
+      }
+
+      function confirmDeleteConsumer(id) {
+        const item = consumers.find((c) => c.id === id);
+        if (!item) return;
+        openConfirm('Delete Consumer', `Remove "${item.name}" from your list?`, () => {
+          consumers = consumers.filter((c) => c.id !== id);
+          saveConsumers();
+          renderAll();
+          showToast('Consumer deleted.', 'info');
+        });
+      }
+
+      // CSV Parsing (handles quoted fields containing commas)
+      function parseCsvLine(line) {
+        const result = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              current += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            result.push(current.trim());
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        result.push(current.trim());
+        return result;
+      }
+
+      function handleImportCsv() {
+        const raw = el.csvTextarea.value.trim();
+        if (!raw) {
+          showToast('Please paste CSV lines or upload a file first.', 'warning');
+          return;
+        }
+        const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        const imported = [];
+        let skipped = 0;
+
+        lines.forEach((line, index) => {
+          const cols = parseCsvLine(line);
+          if (cols.length < 4) {
+            skipped++;
+            return;
+          }
+          const name = cols[0];
+          const address = cols[1];
+          const lat = parseFloat(cols[2]);
+          const lng = parseFloat(cols[3]);
+
+          // Automatically skip header row if lat/lng aren't numeric
+          if (index === 0 && (Number.isNaN(lat) || Number.isNaN(lng))) {
+            return;
+          }
+          if (
+            !name ||
+            Number.isNaN(lat) ||
+            lat < -90 ||
+            lat > 90 ||
+            Number.isNaN(lng) ||
+            lng < -180 ||
+            lng > 180
+          ) {
+            skipped++;
+            return;
+          }
+
+          imported.push({
+            id: 'imp-' + Date.now() + '-' + index + '-' + Math.random().toString(36).slice(2, 5),
+            name,
+            address: address || '—',
+            lat,
+            lng,
+            visited: false,
+            isSample: false,
+          });
+        });
+
+        if (imported.length === 0) {
+          showToast('No valid rows found. Check format: Name, Address, Lat, Lng', 'error');
+          return;
+        }
+
+        if (el.importReplaceCheckbox.checked) {
+          consumers = imported;
+        } else {
+          consumers = consumers.concat(imported);
+        }
+
+        saveConsumers();
+        el.csvTextarea.value = '';
+        el.csvFileInput.value = '';
+        el.importReplaceCheckbox.checked = false;
+        el.modalImport.classList.add('hidden');
+        el.modalImport.classList.remove('flex');
+        renderAll();
+
+        showToast(
+          `Imported ${imported.length} record${imported.length === 1 ? '' : 's'}${skipped ? ` (${skipped} skipped)` : ''}.`,
+          'success'
+        );
+      }
+
+      function handleExportCsv() {
+        if (sortedConsumers.length === 0) {
+          showToast('Nothing to export.', 'warning');
+          return;
+        }
+        const escapeCsv = (val) => {
+          const s = String(val ?? '');
+          if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+            return `"${s.replace(/"/g, '""')}"`;
+          }
+          return s;
+        };
+        const header = 'Consumer Name,Address,Latitude,Longitude,Visited,Distance (km)';
+        const rows = sortedConsumers.map((c) =>
+          [
+            escapeCsv(c.name),
+            escapeCsv(c.address),
+            c.lat,
+            c.lng,
+            c.visited ? 'Yes' : 'No',
+            c.distanceKm !== null ? c.distanceKm.toFixed(3) : '',
+          ].join(',')
+        );
+        const csvContent = [header, ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `consumer-locations-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast('CSV exported.', 'success');
+      }
+
+      // ============================================================
+      // 9. WIRE UP EVENT LISTENERS
+      // ============================================================
+      function bindEvents() {
+        el.btnUseGps.addEventListener('click', handleUseGps);
+        el.btnApplyRef.addEventListener('click', handleApplyManualRef);
+        el.sortMode.addEventListener('change', (e) => {
+          settings.sortMode = e.target.value;
+          saveSettings();
+          renderAll();
+        });
+
+        el.btnPrev.addEventListener('click', () => navigateBy(-1));
+        el.btnNext.addEventListener('click', () => navigateBy(1));
+
+        el.activeVisitedCheckbox.addEventListener('change', () => {
+          if (activeConsumerId) toggleVisited(activeConsumerId);
+        });
+
+        el.toggleAutoMaps.addEventListener('change', (e) => {
+          settings.autoOpenMaps = e.target.checked;
+          saveSettings();
+          showToast(
+            settings.autoOpenMaps
+              ? 'Auto-open Google Maps enabled on arrow press.'
+              : 'Auto-open Google Maps disabled.',
+            'info'
+          );
+        });
+
+        // Search & Filters
+        el.searchInput.addEventListener('input', (e) => {
+          settings.searchQuery = e.target.value;
+          renderAll();
+        });
+
+        el.filterButtons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            settings.filter = btn.dataset.filter;
+            renderAll();
+          });
+        });
+
+        // Export & Clear All
+        el.btnExportCsv.addEventListener('click', handleExportCsv);
+        el.btnClearAll.addEventListener('click', () => {
+          if (consumers.length === 0) {
+            showToast('List is already empty.', 'info');
+            return;
+          }
+          openConfirm(
+            'Clear All Consumers',
+            `Are you sure you want to delete all ${consumers.length} consumer records? This cannot be undone.`,
+            () => {
+              consumers = [];
+              activeConsumerId = null;
+              saveConsumers();
+              renderAll();
+              showToast('All records cleared.', 'info');
+            }
+          );
+        });
+
+        // Add/Edit Modal
+        el.btnOpenAdd.addEventListener('click', openAddModal);
+        el.btnCloseConsumerModal.addEventListener('click', closeConsumerModal);
+        el.btnCancelConsumer.addEventListener('click', closeConsumerModal);
+        el.formConsumer.addEventListener('submit', handleSaveConsumer);
+
+        // Import Modal
+        el.btnOpenImport.addEventListener('click', () => {
+          el.modalImport.classList.remove('hidden');
+          el.modalImport.classList.add('flex');
+        });
+        const closeImport = () => {
+          el.modalImport.classList.add('hidden');
+          el.modalImport.classList.remove('flex');
+        };
+        el.btnCloseImportModal.addEventListener('click', closeImport);
+        el.btnCancelImport.addEventListener('click', closeImport);
+        el.csvFileInput.addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            el.csvTextarea.value = ev.target.result || '';
+          };
+          reader.readAsText(file);
+        });
+        el.btnRunImport.addEventListener('click', handleImportCsv);
+
+        // Confirm Modal
+        el.btnConfirmCancel.addEventListener('click', closeConfirm);
+        el.btnConfirmOk.addEventListener('click', () => {
+          const cb = pendingConfirmCallback;
+          closeConfirm();
+          if (typeof cb === 'function') cb();
+        });
+
+        // Close modals on Escape key & support Left/Right arrow navigation
+        document.addEventListener('keydown', (e) => {
+          const tag = document.activeElement?.tagName;
+          const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+          if (e.key === 'Escape') {
+            closeConsumerModal();
+            closeImport();
+            closeConfirm();
+            return;
+          }
+
+          if (!isTyping) {
+            if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              navigateBy(1);
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              navigateBy(-1);
+            }
+          }
+        });
+      }
+
+      // Initialize app
+      loadState();
+      bindEvents();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
+```
