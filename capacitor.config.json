@@ -1,0 +1,6 @@
+{
+  "appId": "com.local.consumernavigator",
+  "appName": "Consumer Navigator",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
